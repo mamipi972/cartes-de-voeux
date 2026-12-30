@@ -1,0 +1,4 @@
+# Adresse de la vidéo qui présente le greffon.
+# Collez-la seule sur la dernière ligne, puis enregistrez ce fichier et relancez le greffon. Exemple :
+#   https://youtu.be/XXXXXXXXXXX
+# Tant qu'il n'y a pas d'adresse, la mention « Greffon GIMP par Miguel » s'affiche sans lien.
