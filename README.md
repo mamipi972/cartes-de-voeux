@@ -4,13 +4,13 @@
 
 *Version française : [LISEZMOI.md](LISEZMOI.md)*
 
-**Version 1.3 — 30 December 2026.** The number is shown at the bottom left of
+**Version 1.4 — 30 December 2026.** The number is shown at the bottom left of
 the plug-in window, and in its title.
 
 A character leaps from 2026 to 2027, a cat bursts the bauble on the tree, two
 friends raise their glasses… Pick a story and a wish, add a first name, and save
 the card as an animated **GIF** or a **JPEG**. You can even put a friend's head on
-the character's shoulders.
+the character's shoulders, and **your own photo in the background**.
 
 **No AI, no connection, nothing else to install**: copy one folder and you are
 done.
@@ -21,11 +21,15 @@ done.
 | **The big leap** | **The surprise box**, with a photo |
 | ![The snowman](captures/exemple-neige.gif) | ![The lanterns](captures/exemple-lanternes.gif) |
 | **The snowman** | **The lanterns** |
+| ![The kings' cake on a photo](captures/exemple-photo-cafe.gif) | ![The balloon on a photo](captures/exemple-photo-chat.gif) |
+| **The kings' cake**, on a photo | **The balloon**, on a photo |
 
 *Cards saved by the plug-in in GIMP 3.2. The "photo" of a face is a drawing
-here.*
+here. Background photos: Rachel Michetti (coffee) and Stefan van der Walt (cat),
+CC0.*
 
 **Go to:** [Installation](#installation) · [Usage](#usage) ·
+[Photo in the background](#background-tab) ·
 [Your wishes and favourites](#your-own-wishes-and-favourites) ·
 [Limits](#notes-and-limits) · [Versions](#versions)
 
@@ -50,6 +54,8 @@ for every other language.
   friends, acquaintances, others) and by tone (sincere, funny, poetic).
 - **Your favourites and your own wishes**, in a file of yours that no update ever
   erases.
+- **Your photo in the background**, taken from a layer open in GIMP or from a file,
+  with a veil that keeps the text readable.
 - **A face from a photo**, cut out or cropped to an oval, that follows the body.
 - **The year updates itself**, in the texts and in the drawings.
 - **A simple window**: only the settings your card needs are shown.
@@ -64,7 +70,9 @@ for every other language.
 
 ## Installation
 
-1. Copy **the whole `cartes-de-voeux` folder** into the plug-ins folder:
+1. Download the `cartes-de-voeux-….zip` file of the
+   [latest version](../../releases/latest), unzip it, then copy **the whole
+   `cartes-de-voeux` folder** into the plug-ins folder:
    - **Windows**: `%APPDATA%\GIMP\3.0\plug-ins\` — nothing else to do;
    - **macOS**: `~/Library/Application Support/GIMP/3.0/plug-ins/`, then
 
@@ -131,6 +139,32 @@ terminal with `gimp --verbose` to read the error.
 from a photo stays a photo.
 
 **Colours**: those suggested for the story, or one of six palettes.
+
+### Background tab
+
+![The Background tab](captures/window-background.png)
+
+The story plays in front of your photo. Three choices:
+
+- **The drawn scenery of the story**: as in the gallery.
+- **A layer open in GIMP**: the list offers the layers of every open image, groups
+  included, and "the whole image" when it has several layers. Your image is not
+  modified.
+- **Photo on the computer**: a PNG, JPEG, WebP, TIFF, XCF… file.
+
+| Setting | Purpose |
+|---|---|
+| Enlarge | 100: the photo just covers the card; up to 400 |
+| Left or right, Up or down | The part of the photo that is shown. Only the slider that has an effect appears |
+| Colour veil | In the colour of the drawn sky, denser under the text to keep it readable |
+| Blur | Softens the photo behind the story |
+| Keep the drawn ground and scenery | Ground, hills, stars, city… stay in front of the photo |
+
+The colour of the veil follows the **Colours** of the Story tab. The photo stays a
+photo in every drawing style; "Retro video game" draws it in big pixels.
+
+Use a photo of your own, or one whose author allows it, and ask the people who can
+be recognised in it.
 
 ### Wish tab
 
@@ -273,7 +307,7 @@ from is never modified.
 Run the plug-in again on that image to **change the settings**: the card is
 updated in a single undo step. Layers you added stay; on a still card, masks,
 filters and opacity stay too. Save as `.xcf` to keep this possibility. The
-settings and the face are stored in the image: keep that in mind before you
+settings, the face and the background photo are stored in the image: keep that in mind before you
 hand over the `.xcf` file.
 
 ## Use from a script
@@ -288,6 +322,8 @@ cfg.set_property("output", "/path/card.gif")
 proc.run(cfg)
 ```
 
+For a photo in the background: `"fond": "fichier"` and `"fond_fichier": "/path/photo.jpg"`.
+
 The extension sets the type: `.gif`, `.webp`, `.jpg` or `.png`. The setting
 names are in `DEFAULTS`, at the top of `cartes_de_voeux_core.py`.
 
@@ -299,7 +335,13 @@ names are in `DEFAULTS`, at the top of `cartes_de_voeux_core.py`.
   changes the bright colours there.
 - The plug-in does not cut out a head for you: it crops an oval. For a precise
   cut-out, use GIMP's own tools, then "Layer selected in GIMP".
-- A GIF holds 256 colours: gradients are slightly coarser than in the preview.
+- A GIF holds 256 colours: gradients and photos are slightly coarser than in the
+  preview.
+- With a photo in the background the GIF is made lighter automatically (about 1 MB
+  instead of 11 in our trials), which makes saving longer.
+- The background photo is still: only the story moves.
+- Some stories keep an element they need in front of the photo: the snow of the
+  sledge ride, the rails of the train, the table of the kings' cake.
 - Once the frames are drawn, GIMP saves the file in one go and that step cannot
   be cancelled. WebP and "Lighter GIF" take several tens of seconds.
 - Fonts depend on the computer: the same card may look different elsewhere. The
@@ -328,21 +370,23 @@ xvfb-run -a python3 -m unittest discover -s tests -t tests
 
 ### Verification status
 
-As of **30 December 2026**, for version **1.3**:
+As of **30 December 2026**, for version **1.4**:
 
-- **GIMP 3.2.2 and 3.0.4 on Linux** (Ubuntu, ARM processor), by Claude: the 50
-  checks in `tests/essai_dans_gimp.py` pass on both (creation, update, 18 GIFs, 7
-  styles, 0 to 3 plays in GIF and WebP). In GIMP 3.2.2, the agreement asked before
-  creating the folder was tried with the mouse.
-- **Outside GIMP**, by Claude: 64 tests pass, with a stand-in for the API.
+- **GIMP 3.2.2 and 3.0.4 on Linux** (Ubuntu, ARM processor), by Claude: the 63
+  checks in `tests/essai_dans_gimp.py` pass on both (creation, update, photo read
+  from a layer and kept in the card, 18 GIFs, 7 styles, 0 to 3 plays in GIF and
+  WebP). In GIMP 3.2.2 the Background tab was tried with the mouse: choosing the
+  layer, blur, scenery, opening in GIMP, editing the card again, saving as GIF.
+- **Outside GIMP**, by Claude: 75 tests pass, with a stand-in for the API.
 - **Windows**: Miguel used earlier versions, and the personal folder was created in
-  his documents as expected. Version 1.3 is still to be confirmed, above all the
-  "Open the folder of my wishes" button.
+  his documents as expected. Version 1.4 is still to be confirmed.
 - **macOS**: never tried. Opening the video in a browser has not been tried
   anywhere.
 
 ## Versions
 
+- **1.4 — 30 December 2026**: your photo in the background, taken from a layer or a
+  file, with framing, veil, blur and optional scenery.
 - **1.3 — 30 December 2026**: "Open the folder of my wishes" button; the plug-in
   asks for your agreement before creating that folder; "Add to my wishes" becomes
   "Keep this message in my wishes", next to the message.

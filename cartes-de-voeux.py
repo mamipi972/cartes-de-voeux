@@ -51,10 +51,11 @@ import cartes_de_voeux_styles as styles  # noqa: E402
 import cartes_de_voeux_i18n as i18n  # noqa: E402
 from cartes_de_voeux_i18n import tr as _  # noqa: E402
 
-VERSION = "1.3"                                 # montrée à l'utilisateur ; la même dans tous les fichiers .py
+VERSION = "1.4"                                 # montrée à l'utilisateur ; la même dans tous les fichiers .py
 PROC = "plug-in-cartes-de-voeux"                # nom de la procédure : stable, jamais renommé
 PARASITE = "cartes-de-voeux-params"             # réglages gardés dans l'image
 PARASITE_VISAGE = "cartes-de-voeux-visage"      # photo du visage, gardée dans l'image
+PARASITE_FOND = "cartes-de-voeux-fond"          # photo d'arrière-plan, gardée dans l'image
 LAST_FILE = "cartes-de-voeux-last.json"         # derniers réglages, dans le profil GIMP
 LOG_FILE = "cartes-de-voeux-erreurs.log"        # détail des erreurs, dans le profil GIMP
 NOM = "Cartes de vœux"
@@ -280,6 +281,45 @@ def write_params(image, p, visage):
         _attach(image, PARASITE_VISAGE, base64.b64encode(f.getvalue()))
 
 
+def write_fond(image, p, fond):
+    """Garde la photo d'arrière-plan : JPEG, ou PNG si elle a des zones transparentes."""
+    if fond is None or p["fond"] == "dessin":
+        return
+    s = core.reduire(fond, core.FOND_GARDE)
+    s.flush()
+    data = None
+    if min(bytes(s.get_data())[3::4]) == 255:
+        try:
+            w, h = s.get_width(), s.get_height()
+            data4, rvb = bytes(s.get_data()), bytearray(w * h * 3)      # certains GTK refusent un JPEG avec alpha
+            rvb[0::3], rvb[1::3], rvb[2::3] = data4[2::4], data4[1::4], data4[0::4]
+            pb = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(rvb)), GdkPixbuf.Colorspace.RGB, False, 8,
+                                                 w, h, w * 3)
+            ok, data = pb.save_to_bufferv("jpeg", ["quality"], ["92"])
+            data = bytes(data) if ok else None
+        except Exception:                               # GTK sans JPEG : le PNG convient toujours
+            log_error("photo d'arrière-plan en JPEG")
+    if not data:
+        f = io.BytesIO()
+        s.write_to_png(f)
+        data = f.getvalue()
+    _attach(image, PARASITE_FOND, base64.b64encode(data))
+
+
+def read_fond(image):
+    v = _read(image, PARASITE_FOND)
+    if not v:
+        return None
+    try:
+        lecteur = GdkPixbuf.PixbufLoader()
+        lecteur.write(base64.b64decode(v))
+        lecteur.close()
+        return surface_de(lecteur.get_pixbuf())
+    except Exception:
+        log_error("lecture de l'arrière-plan gardé dans la carte")
+        return None
+
+
 def read_params(image):
     """(réglages, photo) d'une carte créée par le greffon ; (None, None) pour une autre image."""
     d = _read(image, PARASITE)
@@ -390,19 +430,23 @@ def polices_de(p):
 # --------------------------------------------------------------------------
 # Photo du visage
 # --------------------------------------------------------------------------
-def charger_photo(chemin):
+def surface_de(pb):
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, pb.get_width(), pb.get_height())
+    c = cairo.Context(surf)
+    Gdk.cairo_set_source_pixbuf(c, pb, 0, 0)
+    c.paint()
+    surf.flush()
+    return surf
+
+
+def charger_photo(chemin, cote=None):
     """Photo d'un fichier. Les formats que GTK ne connaît pas (XCF…) passent par GIMP."""
+    cote = cote or core.PHOTO_MAX * 2
     if not chemin or not os.path.isfile(chemin):
-        raise ValueError(_("Photo introuvable : choisissez de nouveau le fichier du visage."))
+        raise ValueError(_("Photo introuvable : choisissez de nouveau le fichier « %s ».") % os.path.basename(chemin or ""))
     try:
         pb = GdkPixbuf.Pixbuf.new_from_file(chemin)
-        pb = pb.apply_embedded_orientation() or pb
-        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, pb.get_width(), pb.get_height())
-        c = cairo.Context(surf)
-        Gdk.cairo_set_source_pixbuf(c, pb, 0, 0)
-        c.paint()
-        surf.flush()
-        return core.reduire(surf, core.PHOTO_MAX * 2)
+        return core.reduire(surface_de(pb.apply_embedded_orientation() or pb), cote)
     except GLib.Error:
         pass
     img = Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, Gio.File.new_for_path(chemin))
@@ -410,9 +454,48 @@ def charger_photo(chemin):
         raise ValueError(_("GIMP n'a pas pu lire cette photo : essayez un fichier PNG ou JPEG."))
     try:
         layer = img.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
-        return core.reduire(read_surface(layer), core.PHOTO_MAX * 2)
+        return core.reduire(read_surface(layer), cote)
     finally:
         img.delete()
+
+
+def _image_entiere(image):
+    """Ce que l'on voit de l'image, tous calques réunis. L'original n'est pas touché."""
+    copie = image.duplicate()
+    try:
+        return core.reduire(read_surface(copie.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)), core.FOND_MAX)
+    finally:
+        copie.delete()
+
+
+def calques_ouverts(image):
+    """
+    Ce qui peut servir d'arrière-plan : [(libellé, fonction de lecture, calque)]. L'image d'où le greffon
+    est lancé vient en premier. Les calques d'une carte faite par le greffon ne sont pas proposés.
+    """
+    try:
+        images = list(Gimp.get_images())
+    except Exception:
+        images = [image] if image is not None else []
+    if image is not None:
+        images = [image] + [im for im in images if im.get_id() != image.get_id()]
+    out = []
+
+    def ajouter(calques, prefixe):
+        for l in calques:
+            if carte and l.get_name().startswith(PREFIXE):
+                continue
+            out.append((prefixe + l.get_name(), lambda l=l: core.reduire(read_surface(l), core.FOND_MAX), l))
+            if l.is_group():
+                ajouter(l.get_children(), prefixe + l.get_name() + " ▸ ")
+    for im in images:
+        carte = _read(im, PARASITE) is not None
+        prefixe = im.get_name() + " ▸ " if len(images) > 1 else ""
+        calques = top_layers(im)
+        if len(calques) > 1 and not carte:
+            out.append((prefixe + _("toute l'image"), lambda im=im: _image_entiere(im), None))
+        ajouter(calques, prefixe)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -423,33 +506,40 @@ def nom_image(i, delai):
     return "%s%02d (%dms) (replace)" % (PREFIXE, i + 1, delai)
 
 
-def poser_images(image, p, visage, position=0, pas=None):
+def fond_pret(p, fond, W, H):
+    """Photo d'arrière-plan recadrée et floutée à la taille de la carte, ou None pour le décor dessiné."""
+    return None if fond is None or p["fond"] == "dessin" else core.preparer_fond(fond, p, W, H)
+
+
+def poser_images(image, p, visage, position=0, pas=None, fond=None):
     """Dessine les images de la carte dans `image`, à partir de `position`. `pas` : avancement."""
     W, H = core.taille_carte(p)
     polices = polices_de(p)
     page = core.mise_en_page(p, polices, W, H)
     images = core.deroule(p, page)
+    fond = fond_pret(p, fond, W, H)
     crees = []
     if not p["animee"]:
         t = images[0][0]
         for nom, decor in ((CALQUE_DECOR, True), (CALQUE_TEXTE, False)):
-            s = core.dessiner(p, polices, t, W, H, visage, page, decor=decor, texte=not decor, tout_le_texte=True)
+            s = core.dessiner(p, polices, t, W, H, visage, page, decor=decor, texte=not decor, tout_le_texte=True,
+                              fond=fond)
             crees.append(write_layer(image, s, nom, position, not decor))
         return crees
     for i, (t, ms) in enumerate(images):
-        s = core.dessiner(p, polices, t, W, H, visage, page)
+        s = core.dessiner(p, polices, t, W, H, visage, page, fond=fond)
         crees.append(write_layer(image, s, nom_image(i, ms), position, False))
         if pas:
             pas(i, len(images), s)
     return crees
 
 
-def nouvelle_image(p, visage, pas=None):
+def nouvelle_image(p, visage, pas=None, fond=None):
     W, H = core.taille_carte(p)
     image = Gimp.Image.new(W, H, Gimp.ImageBaseType.RGB)
     try:
         image.undo_disable()
-        poser_images(image, p, visage, 0, pas)
+        poser_images(image, p, visage, 0, pas, fond)
     except BaseException:
         image.delete()
         raise
@@ -460,7 +550,7 @@ def calques_de_carte(image):
     return [l for l in top_layers(image) if l.get_name().startswith(PREFIXE)]
 
 
-def mettre_a_jour(image, p, visage, pas=None):
+def mettre_a_jour(image, p, visage, pas=None, fond=None):
     """
     Refait une carte déjà ouverte, en une seule étape d'annulation. Les calques ajoutés par
     l'utilisateur restent ; ceux d'une carte fixe gardent masque, filtres et opacité.
@@ -474,14 +564,16 @@ def mettre_a_jour(image, p, visage, pas=None):
         polices = polices_de(p)
         page = core.mise_en_page(p, polices, W, H)
         t = core.deroule(p, page)[0][0]
+        fond = fond_pret(p, fond, W, H)
         for nom, decor in ((CALQUE_DECOR, True), (CALQUE_TEXTE, False)):
-            s = core.dessiner(p, polices, t, W, H, visage, page, decor=decor, texte=not decor, tout_le_texte=True)
+            s = core.dessiner(p, polices, t, W, H, visage, page, decor=decor, texte=not decor, tout_le_texte=True,
+                              fond=fond)
             update_layer_in_place(image, noms[nom], s)
         return
     position = min([image.get_item_position(l) for l in anciens] or [0])
     crees = []
     try:
-        poser_images_dans(image, p, visage, position, pas, crees)
+        poser_images_dans(image, p, visage, position, pas, crees, fond)
     except BaseException:
         for l in crees:
             image.remove_layer(l)
@@ -490,13 +582,13 @@ def mettre_a_jour(image, p, visage, pas=None):
         image.remove_layer(l)
 
 
-def poser_images_dans(image, p, visage, position, pas, crees):
+def poser_images_dans(image, p, visage, position, pas, crees, fond=None):
     """Comme poser_images, en notant au fur et à mesure les calques créés (pour tout retirer)."""
     def suivi(i, n, s):
         crees[:] = calques_recents(image, position, i + 1)
         if pas:
             pas(i, n, s)
-    crees[:] = poser_images(image, p, visage, position, suivi)
+    crees[:] = poser_images(image, p, visage, position, suivi, fond)
 
 
 def calques_recents(image, position, n):
@@ -541,7 +633,7 @@ def alleger_gif(image):
     return r.index(1) if r.index(0) == Gimp.PDBStatusType.SUCCESS else None
 
 
-def enregistrer(p, visage, chemin, pas=None, etape=None):
+def enregistrer(p, visage, chemin, pas=None, etape=None, fond=None):
     """Crée la carte et l'enregistre. Rien ne reste ouvert dans GIMP, l'ancien fichier n'est
     remplacé que si le nouveau est complet."""
     dire = etape or (lambda texte: None)
@@ -551,7 +643,7 @@ def enregistrer(p, visage, chemin, pas=None, etape=None):
     a_fermer = []
     try:
         if p["animee"]:
-            image = nouvelle_image(p, visage, pas)
+            image = nouvelle_image(p, visage, pas, fond)
             a_fermer.append(image)
             if p["fichier_anime"] == "webp":
                 dire(_("Enregistrement en WebP par GIMP : cela peut prendre une minute…"))
@@ -559,9 +651,11 @@ def enregistrer(p, visage, chemin, pas=None, etape=None):
                                 quality=QUALITE_WEBP, minimize_size=False, include_thumbnail=False)
             else:
                 dire(_("Choix des 255 couleurs du GIF…"))
-                tramage = Gimp.ConvertDitherType.NONE if p["gif_leger"] else Gimp.ConvertDitherType.FIXED
+                # avec une photo, l'allègement est automatique : la trame, fixe, ne gêne pas (11 Mo -> 1 Mo)
+                photo = fond is not None and p["fond"] != "dessin"
+                tramage = Gimp.ConvertDitherType.NONE if p["gif_leger"] and not photo else Gimp.ConvertDitherType.FIXED
                 image.convert_indexed(tramage, Gimp.ConvertPaletteType.GENERATE, 255, False, False, "")
-                if p["gif_leger"]:
+                if p["gif_leger"] or photo:
                     dire(_("Allègement du GIF : cela peut prendre une minute…"))
                     legere = alleger_gif(image)
                     if legere is not None:
@@ -570,7 +664,7 @@ def enregistrer(p, visage, chemin, pas=None, etape=None):
                 dire(_("Enregistrement en GIF…"))
                 run_export_proc("file-gif-export", image, tmp, as_animation=True, loop=True)
         else:
-            image = nouvelle_image(p, visage)
+            image = nouvelle_image(p, visage, fond=fond)
             a_fermer.append(image)
             image.flatten()
             if p["cote_fixe"] == 1240:                  # impression : 300 points par pouce
@@ -694,8 +788,12 @@ class Dialogue:
     RETRAIT = 26                                # px : retrait des réglages sous le titre de leur groupe
     ENREGISTRER, OUVRIR = 101, 102
 
-    def __init__(self, params, collection, calque=None, nom_calque="", photo=None, carte=None, dossier=""):
-        """calque : fonction qui lit le calque sélectionné ; photo : visage gardé dans une carte."""
+    def __init__(self, params, collection, calque=None, nom_calque="", photo=None, carte=None, dossier="",
+                 calques=(), calque_choisi=0, fond=None):
+        """
+        calque : fonction qui lit le calque sélectionné ; photo : visage gardé dans une carte.
+        calques : [(libellé, lecture)] proposés pour l'arrière-plan ; fond : photo gardée dans une carte.
+        """
         self.p = core.normalize(params)
         self.collection = collection
         self.lire_calque = calque
@@ -707,6 +805,18 @@ class Dialogue:
             self.brutes[self.p["visage"]] = photo
         elif self.p["visage"] == "calque" and calque is None:
             self.p["visage"] = "dessin"
+        self.calques = [c[:2] for c in calques]
+        self.i_calque = calque_choisi if calque_choisi < len(self.calques) else 0
+        self.fonds = {}                         # photos d'arrière-plan lues, par source
+        if fond is not None and self.p["fond"] == "calque":
+            self.calques.insert(0, (_("Photo gardée dans la carte"), lambda: fond))
+            self.i_calque = 0
+        elif fond is not None and self.p["fond"] == "fichier":
+            self.fonds["fichier"] = fond
+        if self.p["fond"] == "calque" and not self.calques:
+            self.p["fond"] = "dessin"
+        self.fond = self.cle_fond = None        # photo prête, à la taille de l'aperçu
+        self.jeu = (False, False)               # la photo dépasse-t-elle en largeur, en hauteur ?
         self.visage = None                      # photo prête à poser
         self.cle_visage = None
         self.widgets, self.rows = {}, {}
@@ -791,6 +901,7 @@ class Dialogue:
         self.onglets.set_size_request(600, 600)
         box.pack_start(self.onglets, False, False, 0)
         self._onglet_histoire()
+        self._onglet_fond()
         self._onglet_voeu()
         self._onglet_personnage()
         self._onglet_format()
@@ -888,6 +999,63 @@ class Dialogue:
                 self.vignettes_timer = None
             return bool(reste)
         self.vignettes_timer = GLib.idle_add(une)
+
+    def _filtre_images(self, bouton):
+        f = Gtk.FileFilter()
+        f.set_name("Images")
+        for ext in ("png", "jpg", "jpeg", "webp", "xcf", "tif", "tiff", "bmp"):
+            f.add_pattern("*." + ext)
+            f.add_pattern("*." + ext.upper())
+        bouton.add_filter(f)
+
+    def _onglet_fond(self):
+        g = self._page(_("Arrière-plan"))
+        self._title(g, _("Que voit-on derrière l'histoire ?"))
+        groupe = None
+        self.radios_fond = {}
+        for cle, libelle in core.FONDS:
+            r = Gtk.RadioButton.new_with_label_from_widget(groupe, _(libelle))
+            r.set_margin_start(self.RETRAIT)
+            groupe = groupe or r
+            r.set_active(self.p["fond"] == cle)
+            r.connect("toggled", lambda w, k=cle: w.get_active() and self._set("fond", k))
+            self.radios_fond[cle] = r
+            g.attach(r, 0, g.row, 2, 1)
+            g.row += 1
+        self.radios_fond["calque"].set_sensitive(bool(self.calques))
+        self.radios_fond["calque"].set_tooltip_text(
+            _("Tous les calques des images ouvertes dans GIMP sont proposés.") if self.calques else
+            _("Ouvrez une photo dans GIMP, puis relancez le greffon."))
+        self.widgets["fond"] = ("radios", self.radios_fond)
+        self.choix_calque = Gtk.ComboBoxText()
+        for i, (nom, _lire) in enumerate(self.calques):
+            self.choix_calque.append(str(i), nom if len(nom) <= 60 else nom[:28] + "…" + nom[-31:])
+        if self.calques:
+            self.choix_calque.set_active_id(str(self.i_calque))
+        self.choix_calque.connect("changed", self._on_calque_fond)
+        self._row(g, _("Calque"), self.choix_calque, "_calque", 2)
+        self.choix_fond = Gtk.FileChooserButton(title=_("Photo d'arrière-plan"), action=Gtk.FileChooserAction.OPEN)
+        self._filtre_images(self.choix_fond)
+        if self.p["fond_fichier"] and os.path.isfile(self.p["fond_fichier"]):
+            self.choix_fond.set_filename(self.p["fond_fichier"])
+        self.choix_fond.connect("file-set", self._on_fichier_fond)
+        self.widgets["fond_fichier"] = ("fichier", self.choix_fond)
+        self._row(g, "Photo", self.choix_fond, "fond_fichier", 2)
+        self.notes["fond_gif"] = self._note(
+            g, _("Un GIF n'a que 255 couleurs : la photo y perd un peu en finesse, et l'enregistrement est plus "
+                 "long. Le WebP (onglet « Format et texte ») la rend mieux."))
+        self.notes["fond_droits"] = self._note(
+            g, _("Prenez une photo à vous, ou dont l'auteur autorise l'utilisation."))
+        self._title(g, _("Cadrer la photo"), "cadrer")
+        self._slider(g, _("Agrandir (%)"), "fond_zoom", 1, tip=_("100 : la photo couvre juste la carte."))
+        self._slider(g, _("Gauche ou droite (%)"), "fond_x", 1, tip=_("Partie de la photo que l'on voit."))
+        self._slider(g, _("Haut ou bas (%)"), "fond_y", 1, tip=_("Partie de la photo que l'on voit."))
+        self._title(g, _("Faire ressortir le texte et l'histoire"), "ressortir")
+        self._slider(g, _("Voile de couleur (%)"), "fond_voile", 1,
+                     tip=_("De la couleur du ciel dessiné, plus dense sous le texte. 0 : la photo telle quelle."))
+        self._slider(g, _("Flou (%)"), "fond_flou", 1, tip=_("0 : la photo est nette."))
+        self._check(g, _("Garder le sol et le décor dessinés"), "fond_decor",
+                    _("Sol, collines, étoiles, ville… restent devant la photo. Décochée : la photo se voit en entier."))
 
     def _onglet_voeu(self):
         g = self._page(_("Vœu"), False)
@@ -1036,12 +1204,7 @@ class Dialogue:
             if self.lire_calque is None else _("Le calque qui était sélectionné au lancement du greffon."))
         self.widgets["visage"] = ("radios", self.radios)
         self.choix_photo = Gtk.FileChooserButton(title=_("Photo du visage"), action=Gtk.FileChooserAction.OPEN)
-        f = Gtk.FileFilter()
-        f.set_name("Images")
-        for ext in ("png", "jpg", "jpeg", "webp", "xcf", "tif", "tiff", "bmp"):
-            f.add_pattern("*." + ext)
-            f.add_pattern("*." + ext.upper())
-        self.choix_photo.add_filter(f)
+        self._filtre_images(self.choix_photo)
         if self.p["visage_fichier"] and os.path.isfile(self.p["visage_fichier"]):
             self.choix_photo.set_filename(self.p["visage_fichier"])
         self.choix_photo.connect("file-set", self._on_fichier)
@@ -1289,10 +1452,14 @@ class Dialogue:
               "tenue": allure and habille,
               "cote": anime, "duree": anime, "fichier_anime": anime, "boucles": anime,
               "cote_fixe": not anime, "fichier_fixe": not anime,
-              "delai": anime and self.plus, "gif_leger": anime and self.plus and p["fichier_anime"] == "gif",
+              "delai": anime and self.plus, "gif_leger": anime and self.plus and p["fichier_anime"] == "gif" and p["fond"] == "dessin",
               "taille_texte": self.plus, "mention": self.plus, "annee_auto": self.plus,
               "annee": self.plus and not p["annee_auto"],
               "adresse": p["langue"] == "fr"}
+        derriere = p["fond"] != "dessin"
+        vu.update(_calque=p["fond"] == "calque", fond_fichier=p["fond"] == "fichier", fond_zoom=derriere,
+                  fond_x=derriere and self.jeu[0], fond_y=derriere and self.jeu[1], fond_voile=derriere,
+                  fond_flou=derriere, fond_decor=derriere)
         vu.update({k: photo and p["ovale"] for k in ("ovale_x", "ovale_y", "ovale_taille")})
         vu.update({k: photo and p["ajuster"] and corps for k in core.GROUPES["ajuster"]})
         vu.update({k: p["ecriture"] == "perso" for k in ("police_titre", "police_texte")})
@@ -1303,6 +1470,10 @@ class Dialogue:
                 w.set_visible(bool(etat))
         self.titres["animee"].set_visible(anime)
         self.titres["fixe"].set_visible(not anime)
+        self.titres["cadrer"].set_visible(derriere)
+        self.titres["ressortir"].set_visible(derriere)
+        self.notes["fond_gif"].set_visible(derriere and anime and p["fichier_anime"] == "gif")
+        self.notes["fond_droits"].set_visible(p["fond"] == "fichier")
         self.notes["photo"].set_visible(photo)
         self.notes["sans"].set_visible(not corps or cle == "neige" and not photo)
         self.vue_ovale.set_visible(photo and p["ovale"])
@@ -1580,13 +1751,48 @@ class Dialogue:
 
     def _on_reset(self, _btn):
         garde = ("fete", "langue", "titre", "prenom", "message", "signature", "visage", "visage_fichier",
-                 "ovale", "police_titre", "police_texte")
+                 "ovale", "fond", "fond_fichier", "police_titre", "police_texte")
         self.p = core.normalize({k: self.p[k] for k in garde})
         self.recherche.set_text("")
         self.favoris_btn.set_active(False)
         self.frame = 0
         self._dessiner_vignettes()
         self._sync_widgets()
+
+    # ------------------------------------------------------ arrière-plan
+    def _on_calque_fond(self, w):
+        if w.get_active_id():
+            self.i_calque = int(w.get_active_id())
+            self._changed()
+
+    def _on_fichier_fond(self, w):
+        self.p["fond_fichier"] = w.get_filename() or ""
+        self.fonds.pop("fichier", None)
+        self._changed()
+
+    def fond_brut(self):
+        """Photo d'arrière-plan choisie, lue une seule fois ; None pour le décor dessiné."""
+        src = self.p["fond"]
+        if src == "dessin" or (src == "fichier" and not self.p["fond_fichier"] and "fichier" not in self.fonds):
+            return None
+        cle = src if src == "fichier" else self.i_calque
+        if cle not in self.fonds:
+            self.fonds[cle] = (charger_photo(self.p["fond_fichier"], core.FOND_MAX) if src == "fichier"
+                               else self.calques[cle][1]())
+        return self.fonds[cle]
+
+    def _preparer_fond(self, k):
+        """Photo recadrée à la taille de l'aperçu, recalculée seulement si le cadrage change."""
+        brut = self.fond_brut()
+        if brut is None:
+            self.fond = self.cle_fond = None
+            return None
+        p, (w, h) = self.p, self.size
+        cle = (id(brut), p["fond_zoom"], p["fond_x"], p["fond_y"], p["fond_flou"], w, h, k)
+        if cle != self.cle_fond:
+            self.fond = core.preparer_fond(brut, p, max(1, int(round(w * k))), max(1, int(round(h * k))))
+            self.cle_fond = cle
+        return self.fond
 
     # ------------------------------------------------------------ visage
     def _brute(self):
@@ -1684,6 +1890,12 @@ class Dialogue:
             self.page = core.mise_en_page(self.p, self.polices, *self.size)
             self.images = core.deroule(self.p, self.page)
             self.preparer_visage()
+            brut = self.fond_brut()
+            if brut is not None:                        # ne montrer que les curseurs qui ont un effet
+                _k, dx, dy = core.jeu_du_cadrage(brut, self.p, *self.size)
+                if self.jeu != (dx >= 1, dy >= 1):
+                    self.jeu = (dx >= 1, dy >= 1)
+                    self._update_visibility()
             self._dire(self._resume())
         except Exception as e:
             log_error("aperçu")
@@ -1711,6 +1923,8 @@ class Dialogue:
             txt += _("\n⚠ Le message est très long : raccourcissez-le pour qu'il reste lisible.")
         if not p["message"].strip() and not p["titre"].strip():
             txt += _("\n⚠ La carte n'a pas de texte : choisissez un vœu à l'onglet Vœu.")
+        if p["fond"] == "fichier" and not p["fond_fichier"] and "fichier" not in self.fonds:
+            txt += _("\n⚠ Choisissez une photo à l'onglet Arrière-plan.")
         if p["visage"] == "fichier" and not p["visage_fichier"] and "fichier" not in self.brutes:
             txt += _("\n⚠ Choisissez une photo à l'onglet Personnage.")
         elif p["visage"] != "dessin" and not scenes.scene(p["scene"])[3]:
@@ -1750,7 +1964,7 @@ class Dialogue:
         i = self.frame % len(self.images)
         try:
             surf = core.dessiner(self.p, self.polices, self.images[i][0], w, h, self.visage, self.page,
-                                 tout_le_texte=not self.p["animee"], echelle=k)
+                                 tout_le_texte=not self.p["animee"], echelle=k, fond=self._preparer_fond(k))
         except Exception as e:
             log_error("dessin de l'aperçu")
             self._dire(_("⚠ Aperçu impossible — %s : %s") % (type(e).__name__, e))
@@ -1795,7 +2009,7 @@ class Dialogue:
         self._pause_minuteurs()
         suivi = Progression(NOM + _(" — création"), self.dlg)
         try:
-            enregistrer(core.normalize(self.p), self.visage, chemin, suivi.pas, suivi.etape)
+            enregistrer(core.normalize(self.p), self.visage, chemin, suivi.pas, suivi.etape, self.fond_brut())
             self.dossier = os.path.dirname(chemin)
             self.dernier_fichier = chemin
             message = _("✔ Carte enregistrée : %s (%s).") % (os.path.basename(chemin), poids(chemin))
@@ -1908,11 +2122,18 @@ class CartesDeVoeux(Gimp.PlugIn):
             if len(sel) == 1:
                 nom_calque = sel[0].get_name()
                 calque = (lambda l: lambda: core.reduire(read_surface(l), core.PHOTO_MAX * 2))(sel[0])
+        calques, choisi = calques_ouverts(image), 0
+        if carte is None:                               # le calque sélectionné, sauf s'il sert déjà de visage
+            rangs = [i for i, c in enumerate(calques) if c[2] is not None and nom_calque and
+                     c[2].get_id() == sel[0].get_id()]
+            choisi = rangs[0] if rangs else 0
         dlg = Dialogue(params, collection, calque, nom_calque, photo,
-                       image.get_name() if carte is not None else None, derniers.get("dossier", ""))
+                       image.get_name() if carte is not None else None, derniers.get("dossier", ""),
+                       calques, choisi, read_fond(image) if carte is not None else None)
         ouvrir = dlg.run()
         p, visage = core.normalize(public(dlg.p)), dlg.visage
         save_json(LAST_FILE, dict(p, prenom="", visage="dessin" if p["visage"] == "calque" else p["visage"],
+                                  fond="dessin" if p["fond"] == "calque" else p["fond"],
                                   dossier=dlg.dossier))
         if not ouvrir:
             return fini(Gimp.PDBStatusType.CANCEL if dlg.dernier_fichier is None else Gimp.PDBStatusType.SUCCESS)
@@ -1921,15 +2142,17 @@ class CartesDeVoeux(Gimp.PlugIn):
         groupe = False
         try:
             # la photo d'origine et le placement de l'ovale sont gardés, pour pouvoir les reprendre
-            brute = dlg.brutes.get(p["visage"])
+            brute, fond = dlg.brutes.get(p["visage"]), dlg.fond_brut()
             if carte is not None:
                 image.undo_group_start()
                 groupe = True
-                mettre_a_jour(image, p, visage, suivi.pas)
+                mettre_a_jour(image, p, visage, suivi.pas, fond)
                 write_params(image, p, brute)
+                write_fond(image, p, fond)
             else:
-                image = nouvelle_image(p, visage, suivi.pas)
+                image = nouvelle_image(p, visage, suivi.pas, fond)
                 write_params(image, p, brute)
+                write_fond(image, p, fond)
                 image.undo_enable()
                 Gimp.Display.new(image)
         except Annule:
@@ -1974,7 +2197,8 @@ class CartesDeVoeux(Gimp.PlugIn):
             visage = None
             if p["visage"] == "fichier":
                 visage = core.preparer_visage(charger_photo(p["visage_fichier"]), p)
-            enregistrer(p, visage, chemin)
+            fond = charger_photo(p["fond_fichier"], core.FOND_MAX) if p["fond"] == "fichier" else None
+            enregistrer(p, visage, chemin, fond=fond)
         except Exception as e:
             log_error("enregistrement sans fenêtre")
             return fail(str(e))

@@ -87,6 +87,48 @@ dire("format changé : %d x %d" % (im.get_width(), im.get_height()), (im.get_wid
 dire("calque ajouté gardé en haut", l[0].get_name() == "Mon dessin" and len(l) == 26)
 im.delete()
 
+# arrière-plan : lu dans un calque, gardé dans la carte, relu, mis à jour
+ph = core.cairo.ImageSurface(core.cairo.FORMAT_ARGB32, 900, 600)
+c = core.cairo.Context(ph)
+degrade = core.cairo.LinearGradient(0, 0, 900, 600)
+degrade.add_color_stop_rgb(0, 0.95, 0.35, 0.15)
+degrade.add_color_stop_rgb(1, 0.05, 0.45, 0.55)
+c.set_source(degrade)
+c.paint()
+source = Gimp.Image.new(900, 600, Gimp.ImageBaseType.RGB)
+g.write_layer(source, ph, "Plage", 0, False)
+g.write_layer(source, core.reduire(ph, 90), "Vignette", 0, True)
+choix = g.calques_ouverts(source)
+dire("calques proposés : %s" % [x[0] for x in choix], [x[0].split(" ▸ ")[-1] for x in choix[1:3]] == ["Vignette", "Plage"])
+lu = choix[2][1]()
+dire("calque lu : %d x %d" % (lu.get_width(), lu.get_height()), (lu.get_width(), lu.get_height()) == (900, 600))
+entiere = choix[0][1]()
+dire("image entière lue, original intact", entiere.get_width() == 900 and len(source.get_layers()) == 2)
+source.delete()
+for animee in (True, False):
+    p = core.normalize(dict(base, animee=animee, fond="calque", fond_flou=20, cote_fixe=720))
+    nu = g.nouvelle_image(dict(p, fond="dessin"), None)
+    im = g.nouvelle_image(p, None, fond=lu)
+    g.write_params(im, p, None)
+    g.write_fond(im, p, lu)
+    bas = bytes(g.read_surface(im.get_layers()[-1]).get_data())
+    dire("carte %s avec photo" % ("animée" if animee else "fixe"), bas != bytes(g.read_surface(nu.get_layers()[-1]).get_data()))
+    relu = g.read_fond(im)
+    dire("photo relue dans la carte (%d ko)" % (len(g._read(im, g.PARASITE_FOND)) / 1000),
+         relu is not None and relu.get_width() == 900)
+    brut = g.base64.b64decode(g._read(im, g.PARASITE_FOND))
+    dire("photo gardée en JPEG, couleurs justes", brut[:2] == b"\xff\xd8" and
+         max(abs(x - y) for x, y in zip(bytes(relu.get_data())[:3], bytes(lu.get_data())[:3])) < 12)
+    dire("la carte n'est pas proposée comme arrière-plan", g.calques_ouverts(im)[:1] == [] or
+         not any(x[0].split(" ▸ ")[-1].startswith(g.PREFIXE) for x in g.calques_ouverts(im) if x[2] in im.get_layers()))
+    im.undo_enable()
+    im.undo_group_start()
+    g.mettre_a_jour(im, dict(p, scene="chat"), None, fond=relu)
+    im.undo_group_end()
+    dire("mise à jour avec la photo relue", bytes(g.read_surface(im.get_layers()[-1]).get_data()) != bas)
+    im.delete()
+    nu.delete()
+
 # toutes les histoires, enregistrées en GIF ; une carte par format en JPEG
 d = tempfile.mkdtemp()
 for x in g.scenes.SCENES:

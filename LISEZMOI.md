@@ -4,13 +4,14 @@
 
 *English version: [README.md](README.md)*
 
-**Version 1.3 — 30 décembre 2026.** Le numéro se lit en bas à gauche de la
+**Version 1.4 — 30 décembre 2026.** Le numéro se lit en bas à gauche de la
 fenêtre du greffon, et dans son titre.
 
 Un personnage saute de 2026 à 2027, un chat fait éclater la boule du sapin, deux
 amis trinquent… Choisissez une histoire, un vœu, ajoutez un prénom, et
 enregistrez la carte en **GIF** animé ou en **JPEG**. Vous pouvez même poser la
-tête d'un proche sur les épaules du personnage.
+tête d'un proche sur les épaules du personnage, et **votre photo en
+arrière-plan**.
 
 **Sans IA, sans connexion, sans rien à installer d'autre** : on copie un dossier,
 et c'est tout.
@@ -21,11 +22,15 @@ et c'est tout.
 | **Le grand saut** | **La boîte à surprise**, avec une photo |
 | ![Le bonhomme de neige](captures/exemple-neige.gif) | ![Les lanternes](captures/exemple-lanternes.gif) |
 | **Le bonhomme de neige** | **Les lanternes** |
+| ![La galette sur une photo](captures/exemple-photo-cafe.gif) | ![La montgolfière sur une photo](captures/exemple-photo-chat.gif) |
+| **La galette des rois**, sur une photo | **La montgolfière**, sur une photo |
 
 *Cartes enregistrées par le greffon dans GIMP 3.2. Le visage « en photo » est ici
-un dessin.*
+un dessin. Photos d'arrière-plan : Rachel Michetti (café) et Stefan van der Walt
+(chat), CC0.*
 
 **Aller à :** [Installation](#installation) · [Utilisation](#utilisation) ·
+[Photo en arrière-plan](#onglet-arrière-plan) ·
 [Vos vœux et vos favoris](#vos-vœux-personnels-et-vos-favoris) ·
 [Limites](#remarques-et-limites) · [Versions](#versions)
 
@@ -47,6 +52,8 @@ Pas d'idée ? Le bouton **Surprends-moi** tire une histoire et un vœu au hasard
   Travail, Amis, Connaissances, Divers) et par ton (Sérieux, Drôle, Poétique).
 - **Vos favoris et vos propres vœux**, dans un fichier à vous qu'aucune mise à
   jour n'efface.
+- **Votre photo en arrière-plan**, prise dans un calque ouvert dans GIMP ou dans un
+  fichier, avec un voile qui garde le texte lisible.
 - **Un visage en photo**, détouré ou découpé en ovale, qui suit le corps.
 - **L'année se met à jour toute seule**, dans les textes et dans les dessins.
 - **Une fenêtre simple** : seuls les réglages utiles à votre carte s'affichent.
@@ -62,7 +69,9 @@ Pas d'idée ? Le bouton **Surprends-moi** tire une histoire et un vœu au hasard
 
 ## Installation
 
-1. Copiez **tout le dossier `cartes-de-voeux`** dans le dossier des greffons :
+1. Téléchargez le fichier `cartes-de-voeux-….zip` de la
+   [dernière version](../../releases/latest), décompressez-le, puis copiez **tout
+   le dossier `cartes-de-voeux`** dans le dossier des greffons :
    - **Windows** : `%APPDATA%\GIMP\3.0\plug-ins\` — rien d'autre à faire ;
    - **macOS** : `~/Library/Application Support/GIMP/3.0/plug-ins/`, puis
 
@@ -129,6 +138,32 @@ ensuite GIMP depuis un terminal avec `gimp --verbose` pour lire l'erreur.
 aussitôt. Un visage en photo reste une photo.
 
 **Couleurs** : celles conseillées pour l'histoire, ou l'une des six palettes.
+
+### Onglet Arrière-plan
+
+![L'onglet Arrière-plan](captures/fenetre-arriere-plan.png)
+
+L'histoire se joue devant votre photo. Trois choix :
+
+- **Décor dessiné de l'histoire** : comme dans la galerie.
+- **Calque ouvert dans GIMP** : la liste propose les calques de toutes les images
+  ouvertes, groupes compris, et « toute l'image » quand elle a plusieurs calques.
+  Votre image n'est pas modifiée.
+- **Photo sur l'ordinateur** : un fichier PNG, JPEG, WebP, TIFF, XCF…
+
+| Réglage | Rôle |
+|---|---|
+| Agrandir | 100 : la photo couvre juste la carte ; jusqu'à 400 |
+| Gauche ou droite, Haut ou bas | La partie de la photo que l'on voit. Seul le curseur qui a un effet s'affiche |
+| Voile de couleur | De la couleur du ciel dessiné, plus dense sous le texte, pour qu'il reste lisible |
+| Flou | Rend la photo plus douce derrière l'histoire |
+| Garder le sol et le décor dessinés | Sol, collines, étoiles, ville… restent devant la photo |
+
+La couleur du voile suit les **Couleurs** de l'onglet Histoire. La photo reste une
+photo dans tous les styles de dessin ; « Jeu vidéo rétro » la dessine en gros pixels.
+
+Prenez une photo à vous, ou dont l'auteur autorise l'utilisation, et demandez leur
+accord aux personnes que l'on y reconnaît.
 
 ### Onglet Vœu
 
@@ -274,8 +309,8 @@ jamais modifiée.
 Relancez le greffon sur cette image pour **changer les réglages** : la carte est
 mise à jour en une seule étape d'annulation. Les calques que vous avez ajoutés
 restent ; sur une carte fixe, masques, filtres et opacité aussi. Enregistrez en
-`.xcf` pour garder cette possibilité. Les réglages et le visage sont gardés
-dans l'image : pensez-y avant de donner le fichier `.xcf`.
+`.xcf` pour garder cette possibilité. Les réglages, le visage et la photo
+d'arrière-plan sont gardés dans l'image : pensez-y avant de donner le fichier `.xcf`.
 
 ## Utilisation en script
 
@@ -289,6 +324,8 @@ cfg.set_property("output", "/chemin/carte.gif")
 proc.run(cfg)
 ```
 
+Pour une photo en arrière-plan : `"fond": "fichier"` et `"fond_fichier": "/chemin/photo.jpg"`.
+
 L'extension choisit le type : `.gif`, `.webp`, `.jpg` ou `.png`. Les noms des
 réglages sont dans `DEFAULTS`, au début de `cartes_de_voeux_core.py`.
 
@@ -300,8 +337,13 @@ réglages sont dans `DEFAULTS`, au début de `cartes_de_voeux_core.py`.
   change que les couleurs vives.
 - Le greffon ne détoure pas une tête à votre place : il découpe un ovale. Pour
   un détourage précis, utilisez les outils de GIMP, puis « Calque sélectionné ».
-- Le GIF est limité à 256 couleurs : les dégradés y sont un peu moins fins que
-  dans l'aperçu.
+- Le GIF est limité à 256 couleurs : les dégradés et les photos y sont un peu
+  moins fins que dans l'aperçu.
+- Avec une photo en arrière-plan, le GIF est allégé d'office (environ 1 Mo au lieu
+  de 11 dans nos essais), ce qui rend l'enregistrement plus long.
+- La photo d'arrière-plan est fixe : seule l'histoire bouge.
+- Certaines histoires gardent un élément indispensable devant la photo : la neige
+  de la luge, les rails du train, la table de la galette.
 - Une fois les images dessinées, l'enregistrement est fait d'un bloc par GIMP et
   ne peut plus être annulé. Le WebP et le « GIF plus léger » prennent plusieurs
   dizaines de secondes.
@@ -331,21 +373,24 @@ xvfb-run -a python3 -m unittest discover -s tests -t tests
 
 ### État de vérification
 
-Constat établi le **30 décembre 2026** pour la version **1.3** :
+Constat établi le **30 décembre 2026** pour la version **1.4** :
 
 - **GIMP 3.2.2 et 3.0.4 sous Linux** (Ubuntu, processeur ARM), par Claude : les
-  50 contrôles de `tests/essai_dans_gimp.py` passent sur les deux (création,
-  mise à jour, 18 GIF, 7 styles, 0 à 3 lectures en GIF et en WebP). Dans GIMP
-  3.2.2, l'accord demandé avant de créer le dossier a été essayé à la souris.
-- **Hors de GIMP**, par Claude : 64 tests passent, avec une doublure de l'API.
+  63 contrôles de `tests/essai_dans_gimp.py` passent sur les deux (création, mise
+  à jour, photo lue dans un calque et gardée dans la carte, 18 GIF, 7 styles, 0 à
+  3 lectures en GIF et en WebP). Dans GIMP 3.2.2, l'onglet Arrière-plan a été
+  essayé à la souris : choix du calque, flou, décor, ouverture dans GIMP, reprise
+  de la carte, enregistrement en GIF.
+- **Hors de GIMP**, par Claude : 75 tests passent, avec une doublure de l'API.
 - **Windows** : Miguel a utilisé des versions précédentes, et le dossier personnel
-  s'est bien créé dans ses documents. La version 1.3 reste à confirmer, surtout
-  le bouton « Ouvrir le dossier de mes vœux ».
+  s'est bien créé dans ses documents. La version 1.4 reste à confirmer.
 - **macOS** : jamais essayé. L'ouverture de la vidéo dans le navigateur n'a été
   essayée nulle part.
 
 ## Versions
 
+- **1.4 — 30 décembre 2026** : votre photo en arrière-plan, prise dans un calque
+  ou un fichier, avec cadrage, voile, flou et décor facultatif.
 - **1.3 — 30 décembre 2026** : bouton « Ouvrir le dossier de mes vœux » ; le
   greffon demande votre accord avant de créer ce dossier ; « Ajouter à mes vœux »
   devient « Garder ce message dans mes vœux », à côté du message.

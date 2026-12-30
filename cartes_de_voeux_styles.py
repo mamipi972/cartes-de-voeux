@@ -19,7 +19,7 @@ import random
 
 import cairo
 
-VERSION = "1.3"
+VERSION = "1.4"
 
 STYLES = [("aplat", "Couleurs unies"), ("bd", "Bande dessinée"), ("papier", "Papier découpé"),
           ("crayon", "Crayons de couleur"), ("craie", "Craie sur ardoise"), ("neon", "Néon"),

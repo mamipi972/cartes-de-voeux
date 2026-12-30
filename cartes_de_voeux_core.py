@@ -26,7 +26,7 @@ import cartes_de_voeux_scenes as sc
 from cartes_de_voeux_i18n import tr as _
 import cartes_de_voeux_styles as styles
 
-VERSION = "1.3"
+VERSION = "1.4"
 MENTIONS = {"fr": "Réalisé dans GIMP 3", "en": "Made with GIMP 3"}      # en bas de la carte, selon sa langue
 FICHIER_LIEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lien-video.txt")
 
@@ -49,6 +49,14 @@ DEFAULTS = {
     "annee": 2027,
     "style": "aplat",                  # style de dessin : voir cartes_de_voeux_styles.py
     "palette": "auto",                 # auto : la palette conseillée pour l'histoire
+    "fond": "dessin",                  # arrière-plan : dessin, calque, fichier
+    "fond_fichier": "",
+    "fond_zoom": 100,                  # % ; 100 : la photo couvre juste la carte
+    "fond_x": 50,                      # 0 : bord gauche de la photo ; 100 : bord droit
+    "fond_y": 50,                      # 0 : haut de la photo ; 100 : bas
+    "fond_flou": 0,                    # % ; 100 : flou de 5 % du petit côté de la carte
+    "fond_voile": 50,                  # % ; voile de la couleur du ciel, plus dense sous le texte
+    "fond_decor": False,               # garder aussi le sol et le décor dessinés
     "ecriture": "manuscrite",
     "police_titre": "",
     "police_texte": "",
@@ -86,6 +94,7 @@ BORNES = {
     "annee": (1900, 2999), "taille_texte": (50, 150), "visage_taille": (40, 250),
     "visage_angle": (-180, 180), "visage_x": (-60, 60), "visage_y": (-60, 60),
     "ovale_x": (0, 100), "ovale_y": (0, 100), "ovale_taille": (5, 100), "duree": (3.0, 12.0),
+    "fond_zoom": (100, 400), "fond_x": (0, 100), "fond_y": (0, 100), "fond_flou": (0, 100), "fond_voile": (0, 100),
 }
 
 # Une case décochée remet ces réglages à leur valeur d'origine dans la carte, sans les oublier
@@ -110,6 +119,8 @@ FICHIERS_FIXES = [("jpg", "JPEG"), ("png", "PNG — sans perte")]
 ADRESSES = [("", "Tu ou vous : peu importe"), ("tu", "On se tutoie"), ("vous", "On se vouvoie / plusieurs")]
 VISAGES = [("dessin", "Personnage dessiné"), ("calque", "Calque sélectionné dans GIMP"),
            ("fichier", "Photo sur l'ordinateur")]
+FONDS = [("dessin", "Décor dessiné de l'histoire"), ("calque", "Calque ouvert dans GIMP"),
+         ("fichier", "Photo sur l'ordinateur")]
 ECRITURES = [("manuscrite", "Manuscrite"), ("elegante", "Élégante"), ("moderne", "Moderne"),
              ("perso", "Mes polices…")]
 
@@ -132,6 +143,9 @@ POLICES_CHIFFRES = ["Segoe UI Black", "Arial Black", "Avenir Next Heavy", "Liber
                     "DejaVu Sans Bold", "Sans-serif Bold"]
 
 PHOTO_MAX = 512                        # px : grand côté de la photo du visage, une fois préparée
+FOND_MAX = 2400                        # px : grand côté de la photo d'arrière-plan gardée en mémoire
+FOND_GARDE = 1600                      # px : grand côté de celle gardée dans une carte ouverte dans GIMP
+FLOU_MAX = 0.05                        # rayon du flou à 100 %, en part du petit côté de la carte
 MOTS_PAR_SECONDE = 3.0                 # vitesse de lecture supposée, pour la pause finale
 PAUSE_MIN, PAUSE_MAX = 1.5, 12.0       # secondes : pause sur la dernière image
 MENTION_CORPS, MENTION_MINI = 0.026, 11.0      # taille de la mention : part du petit côté, et minimum en px
@@ -173,7 +187,7 @@ def normalize(p):
                      ("palette", ["auto"] + [x[0] for x in sc.PALETTES]),
                      ("style", [x[0] for x in styles.STYLES]), ("langue", [l[0] for l in LANGUES]),
                      ("boucles", [b[0] for b in BOUCLES]), ("adresse", [a[0] for a in ADRESSES]),
-                     ("visage", [v[0] for v in VISAGES]), ("ecriture", [e[0] for e in ECRITURES]),
+                     ("visage", [v[0] for v in VISAGES]), ("fond", [f[0] for f in FONDS]), ("ecriture", [e[0] for e in ECRITURES]),
                      ("fichier_anime", [f[0] for f in FICHIERS_ANIMES]),
                      ("fichier_fixe", [f[0] for f in FICHIERS_FIXES])):
         if out[k] not in choix:
@@ -751,6 +765,60 @@ def preparer_visage(surf, p):
 
 
 # --------------------------------------------------------------------------
+# Arrière-plan : une photo recadrée aux proportions de la carte
+# --------------------------------------------------------------------------
+def jeu_du_cadrage(surf, p, W, H):
+    """(échelle, pixels à répartir à gauche et à droite, pixels à répartir en haut et en bas)."""
+    w, h = surf.get_width(), surf.get_height()
+    k = max(W / float(w), H / float(h)) * p["fond_zoom"] / 100.0
+    return k, w * k - W, h * k - H
+
+
+def _a_la_taille(surf, w, h):
+    out = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    c = cairo.Context(out)
+    c.scale(w / float(surf.get_width()), h / float(surf.get_height()))
+    c.set_source_surface(surf, 0, 0)
+    c.get_source().set_filter(cairo.FILTER_GOOD)
+    c.get_source().set_extend(cairo.EXTEND_PAD)
+    c.paint()
+    out.flush()
+    return out
+
+
+def flouter(surf, rayon):
+    """Flou doux sans NumPy : la photo est réduite par étapes, puis agrandie par étapes."""
+    if rayon < 0.5:
+        return surf
+    w, h = surf.get_width(), surf.get_height()
+    tailles = [(w, h)]
+    reste = max(1.0, rayon)
+    while reste > 1.0:
+        k = min(2.0, reste)
+        reste /= k
+        tailles.append((max(2, int(round(tailles[-1][0] / k))), max(2, int(round(tailles[-1][1] / k)))))
+    s = surf
+    for t in tailles[1:] + tailles[-2::-1]:
+        s = _a_la_taille(s, *t)
+    return s
+
+
+def preparer_fond(surf, p, W, H):
+    """Photo recadrée et floutée, de W × H pixels. Les zones transparentes laissent voir le ciel dessiné."""
+    k, dx, dy = jeu_du_cadrage(surf, p, W, H)
+    out = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+    c = cairo.Context(out)
+    c.translate(-dx * p["fond_x"] / 100.0, -dy * p["fond_y"] / 100.0)
+    c.scale(k, k)
+    c.set_source_surface(surf, 0, 0)
+    c.get_source().set_filter(cairo.FILTER_BEST if k < 1 else cairo.FILTER_GOOD)
+    c.get_source().set_extend(cairo.EXTEND_PAD)
+    c.paint()
+    out.flush()
+    return flouter(out, p["fond_flou"] / 100.0 * FLOU_MAX * min(W, H))
+
+
+# --------------------------------------------------------------------------
 # Rendu
 # --------------------------------------------------------------------------
 def palette_de(p):
@@ -763,7 +831,7 @@ def reglages_utiles(p):
     return dict(p, **{k: DEFAULTS[k] for case, cles in GROUPES.items() if not p[case] for k in cles})
 
 
-def peindre_histoire(surf, p, polices, t, cadre, zone, photo, annee):
+def peindre_histoire(surf, p, polices, t, cadre, zone, photo, annee, fond=None):
     """Dessine l'action et son décor sur toute la surface, dans le style choisi."""
     p = reglages_utiles(p)
     W, H = cadre[3], cadre[4]
@@ -797,7 +865,8 @@ def peindre_histoire(surf, p, polices, t, cadre, zone, photo, annee):
     perso = dict(peau=p["peau"], cheveux=p["cheveux"], tenue=p["tenue"], chapeau=p["chapeau"],
                  photo=photo if p["visage"] != "dessin" else None, photo_taille=p["visage_taille"],
                  photo_angle=p["visage_angle"], photo_x=p["visage_x"], photo_y=p["visage_y"])
-    sc.scene(p["scene"])[7](sc.Plateau(c, cadre, t, pal, perso, annee, ecrire, zone))
+    sc.scene(p["scene"])[7](sc.Plateau(c, cadre, t, pal, perso, annee, ecrire, zone,
+                                         fond, p["fond_voile"] / 100.0, p["fond_decor"]))
     if cible is not surf:
         cible.flush()
         g = cairo.Context(surf)
@@ -809,10 +878,11 @@ def peindre_histoire(surf, p, polices, t, cadre, zone, photo, annee):
 
 
 def dessiner(p, polices, t, W, H, photo=None, page=None, decor=True, texte=True, tout_le_texte=False,
-             jour=None, echelle=1.0):
+             jour=None, echelle=1.0, fond=None):
     """
     Dessine l'instant t (temps de l'histoire) d'une carte de W × H pixels, en ARGB32.
     decor / texte : pour obtenir séparément les deux calques d'une carte fixe.
+    fond : photo d'arrière-plan passée par preparer_fond, ou None pour le décor dessiné.
     echelle : l'aperçu garde la mise en page de la carte finale et ne réduit que le dessin.
     """
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, max(1, int(round(W * echelle))), max(1, int(round(H * echelle))))
@@ -820,13 +890,14 @@ def dessiner(p, polices, t, W, H, photo=None, page=None, decor=True, texte=True,
         zone, cadre = composition(W, H)
         zone = ((zone[0] - cadre[0]) / cadre[2], (zone[1] - cadre[1]) / cadre[2],
                 (zone[0] + zone[2] - cadre[0]) / cadre[2], (zone[1] + zone[3] - cadre[1]) / cadre[2])
-        peindre_histoire(surf, p, polices, t, cadre, zone, photo, annee_de(p, jour))
+        peindre_histoire(surf, p, polices, t, cadre, zone, photo, annee_de(p, jour), fond)
     if texte:
         c = cairo.Context(surf)
         c.scale(surf.get_width() / float(W), surf.get_height() / float(H))
         pal = palette_de(p)
         page = page or mise_en_page(p, polices, W, H, jour)
-        ecrire_texte(c, page, pal, 1e9 if tout_le_texte else t, sc.scene(p["scene"])[5])
+        ecrire_texte(c, page, pal, 1e9 if tout_le_texte else t, sc.scene(p["scene"])[5],
+                     0.50 if fond is None else 0.80)
         if p["mention"]:
             ecrire_mention(c, pal, polices["chiffres"], W, H, MENTIONS[p["langue"]])
     surf.flush()
@@ -859,7 +930,7 @@ def ecrire_mention(c, pal, police, W, H, mention):
     c.restore()
 
 
-def ecrire_texte(c, page, pal, t, evenement):
+def ecrire_texte(c, page, pal, t, evenement, force_halo=0.50):
     quand = calendrier(page, evenement)
     halo, encre = sc.hexa(pal["haut"]), sc.hexa(pal["texte"])
     accent = sc.hexa(pal.get("titre", pal["accent"]))
@@ -886,7 +957,7 @@ def ecrire_texte(c, page, pal, t, evenement):
             poser(corps, x, y, av, k, role)
             tracer(c, mot_de(mot, police)[0])
             if passe == 0:
-                c.set_source_rgba(*(halo + (0.50 * k,)))
+                c.set_source_rgba(*(halo + (force_halo * k,)))
                 c.set_line_width(CORPS_REF * 0.15)
                 c.stroke()
             else:

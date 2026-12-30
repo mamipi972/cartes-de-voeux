@@ -397,6 +397,81 @@ class Dessin(unittest.TestCase):
         self.assertIsNone(core.preparer_visage(cairo.ImageSurface(cairo.FORMAT_ARGB32, 20, 20), p))
 
 
+def quadrants(w=200, h=100):
+    """Fausse photo d'arrière-plan : moitié gauche rouge, moitié droite verte, bande bleue en haut."""
+    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    c = cairo.Context(s)
+    for x, y, l, k, coul in ((0, 0, w / 2.0, h, (1, 0, 0)), (w / 2.0, 0, w / 2.0, h, (0, 1, 0)),
+                             (0, 0, w, h / 10.0, (0, 0, 1))):
+        c.set_source_rgb(*coul)
+        c.rectangle(x, y, l, k)
+        c.fill()
+    s.flush()
+    return s
+
+
+def point(s, x, y):
+    """(rouge, vert, bleu) du pixel situé à x, y (fractions de l'image)."""
+    i = int(y * (s.get_height() - 1)) * s.get_stride() + int(x * (s.get_width() - 1)) * 4
+    b, v, r = pixels(s)[i:i + 3]
+    return r, v, b
+
+
+class ArrierePlan(unittest.TestCase):
+    def fond(self, W=100, H=100, **k):
+        return core.preparer_fond(quadrants(), core.normalize(dict(fond="fichier", **k)), W, H)
+
+    def test_cadrage(self):
+        f = self.fond()                                          # photo 2:1 dans un carré : le milieu
+        self.assertEqual((f.get_width(), f.get_height()), (100, 100))
+        self.assertEqual((point(f, 0.2, 0.5), point(f, 0.8, 0.5)), ((255, 0, 0), (0, 255, 0)))
+        self.assertEqual(point(self.fond(fond_x=0), 0.8, 0.5), (255, 0, 0))
+        self.assertEqual(point(self.fond(fond_x=100), 0.2, 0.5), (0, 255, 0))
+        self.assertEqual(point(self.fond(), 0.5, 0.02), (0, 0, 255))
+        self.assertNotEqual(point(self.fond(fond_zoom=200, fond_y=100), 0.5, 0.02), (0, 0, 255))
+
+    def test_couvre_toujours_la_carte(self):
+        for W, H in ((90, 160), (160, 90), (148, 105), (100, 100)):
+            for k in (dict(fond_x=0, fond_y=0), dict(fond_x=100, fond_y=100, fond_zoom=400), dict(fond_flou=100)):
+                self.assertEqual(min(pixels(self.fond(W, H, **k))[3::4]), 255, (W, H, k))
+
+    def test_curseurs_utiles(self):
+        p = core.normalize({})
+        _k, dx, dy = core.jeu_du_cadrage(quadrants(), p, 100, 100)
+        self.assertTrue(dx > 1 and abs(dy) < 1e-6)
+
+    def test_flou(self):
+        net, flou = self.fond(), self.fond(fond_flou=100)
+        self.assertEqual((flou.get_width(), flou.get_height()), (100, 100))
+        ecart = lambda s: abs(point(s, 0.47, 0.5)[0] - point(s, 0.53, 0.5)[0])  # noqa: E731
+        self.assertEqual(ecart(net), 255)
+        self.assertLess(ecart(flou), 180)
+
+    def test_dans_toutes_les_histoires_et_tous_les_styles(self):
+        """La photo remplace le ciel partout ; le décor dessiné ne revient que si on le demande."""
+        for i, s in enumerate(sc.SCENES):
+            style = styles.STYLES[i % len(styles.STYLES)][0]
+            r = dict(scene=s[0], style=style, fond="fichier", fond_voile=0, titre="", mention=False)
+            nu, avec, sans = [core.dessiner(core.normalize(dict(r, fond_decor=d)), POLICES, s[6], 120, 120, fond=f)
+                              for d, f in ((False, self.fond(120, 120)), (True, self.fond(120, 120)), (True, None))]
+            self.assertEqual(point(nu, 0.02, 0.60), (255, 0, 0), s[0])
+            self.assertNotEqual(pixels(nu), pixels(sans), s[0])
+            self.assertNotEqual(pixels(nu), pixels(avec), s[0])
+
+    def test_voile_plus_dense_sous_le_texte(self):
+        for palette in ("nuit", "givre"):
+            p = core.normalize(dict(scene="cadeau", palette=palette, titre="", fond="fichier", fond_voile=80))
+            s = core.dessiner(p, POLICES, 0.0, 200, 200, fond=self.fond(200, 200), texte=False)
+            haut, bas = point(s, 0.03, 0.25), point(s, 0.03, 0.75)
+            ecart = lambda c: sum(abs(a - b) for a, b in zip(c, (255, 0, 0)))  # noqa: E731
+            self.assertGreater(ecart(haut), ecart(bas) + 40, palette)
+            self.assertGreater(ecart(bas), 20, palette)
+
+    def test_carte_d_une_version_precedente(self):
+        self.assertEqual(core.normalize({"scene": "chat"})["fond"], "dessin")
+        self.assertEqual(core.normalize({"fond": "bizarre", "fond_zoom": 9999})["fond_zoom"], 400)
+
+
 class Boucles(unittest.TestCase):
     PALETTE = bytes(range(12))
     GIF = b"GIF89a" + b"\x01\x00\x01\x00\x81\x00\x00" + PALETTE
@@ -424,7 +499,7 @@ class Anglais(unittest.TestCase):
         """Tout texte passé à _() et tous les choix des listes ont leur traduction, avec les mêmes trous."""
         import ast
         import re
-        textes = {x for l in (core.FORMATS, core.COTES, core.COTES_FIXES, core.DELAIS, core.ADRESSES, core.VISAGES,
+        textes = {x for l in (core.FORMATS, core.COTES, core.COTES_FIXES, core.DELAIS, core.ADRESSES, core.VISAGES, core.FONDS,
                               core.ECRITURES, core.BOUCLES, core.FICHIERS_ANIMES, core.FICHIERS_FIXES,
                               styles.STYLES, sc.PALETTES) for x in [e[1] for e in l]}
         textes |= {x for s in sc.SCENES for x in s[1:3]}
@@ -549,6 +624,74 @@ class Greffon(unittest.TestCase):
         self.assertEqual((v.get_width(), v.get_height()), (60, 80))
         self.assertEqual(self.g.read_params(faux_gimp.FauxImage(5, 5)), (None, None))
 
+    def test_arriere_plan_garde_dans_l_image(self):
+        p = self.reglages(fond="fichier")
+        for photo_, ext in ((quadrants(), b"\xff\xd8"), (photo(), b"\x89P")):       # JPEG, PNG si transparente
+            im = self.g.nouvelle_image(p, None, fond=photo_)
+            self.g.write_fond(im, p, photo_)
+            data = im.parasites[self.g.PARASITE_FOND].get_data()
+            self.assertEqual(__import__("base64").b64decode(bytes(data))[:2], ext)
+            relu = self.g.read_fond(im)
+            self.assertEqual((relu.get_width(), relu.get_height()), (photo_.get_width(), photo_.get_height()))
+        self.assertIsNone(self.g.read_fond(faux_gimp.FauxImage(5, 5)))
+
+    def test_calques_ouverts(self):
+        a, b = faux_gimp.FauxImage(20, 10), faux_gimp.FauxImage(8, 8)
+        for im, noms in ((a, ("Ciel", "Tête")), (b, ("Mer",))):
+            for n in noms:
+                im.insert_layer(faux_gimp.FauxLayer(im, n, im.w, im.h), None, 0)
+        carte = self.g.nouvelle_image(self.reglages(), None)
+        self.g.write_params(carte, self.reglages(), None)
+        choix = self.g.calques_ouverts(b)
+        self.assertTrue(choix[0][0].endswith("Mer"))                     # l'image de départ d'abord
+        self.assertEqual([c[0].split(" ▸ ")[-1] for c in choix], ["Mer", "toute l'image", "Tête", "Ciel"])
+        for _nom, lire, _calque in choix:
+            self.assertGreater(lire().get_width(), 7)
+        self.assertEqual([im for im in faux_gimp.IMAGES if not im.deleted], [a, b, carte])    # la copie est refermée
+        carte.delete()
+        a.delete()
+        self.assertEqual([c[0] for c in self.g.calques_ouverts(b)], ["Mer"])
+
+    def test_onglet_arriere_plan(self):
+        lus = []
+        d = self.dialogue(calques=[("Ciel", lambda: lus.append("Ciel") or quadrants(), None),
+                                   ("Mer", lambda: lus.append("Mer") or quadrants(100, 300), None)], calque_choisi=1)
+        vu = lambda *ks: [self.visible(d, k) for k in ks]  # noqa: E731
+        tout = ("_calque", "fond_fichier", "fond_zoom", "fond_voile", "fond_flou", "fond_decor")
+        self.assertEqual(vu(*tout), [False] * 6)
+        self.assertEqual(lus, [])                                        # rien n'est lu sans nécessité
+        d.radios_fond["calque"].set_active(True)
+        d._refresh()
+        self.assertEqual((vu(*tout), lus), ([True, False] + [True] * 4, ["Mer"]))
+        self.assertEqual(vu("fond_x", "fond_y"), [False, True])          # photo haute : seul « haut ou bas » agit
+        d.choix_calque.set_active_id("0")
+        d._refresh()
+        self.assertEqual(vu("fond_x", "fond_y"), [True, False])
+        f = d._preparer_fond(0.5)
+        self.assertIs(d._preparer_fond(0.5), f)                          # recalculée seulement si besoin
+        d.widgets["fond_flou"][1].set_value(40)
+        self.assertIsNot(d._preparer_fond(0.5), f)
+        self.assertEqual(lus, ["Mer", "Ciel"])
+        self.assertTrue(d.notes["fond_gif"].get_visible())
+        d.widgets["fichier_anime"][1].set_active_id("webp")
+        self.assertFalse(d.notes["fond_gif"].get_visible())
+        d._on_reset(None)
+        self.assertEqual((d.p["fond"], d.p["fond_flou"]), ("calque", 0))
+        d.radios_fond["fichier"].set_active(True)
+        d._refresh()
+        self.assertIn("Arrière-plan", d.status.get_text())
+        self.assertFalse(self.dialogue().radios_fond["calque"].get_sensitive())
+
+    def test_carte_rouverte_avec_sa_photo(self):
+        d = self.dialogue(dict(message=MESSAGE, fond="calque"), carte="x", fond=quadrants(),
+                          calques=[("Autre", lambda: photo(), None)])
+        self.assertEqual(d.choix_calque.get_active_text(), "Photo gardée dans la carte")
+        self.assertEqual(d.fond_brut().get_width(), 200)
+        d = self.dialogue(dict(message=MESSAGE, fond="fichier", fond_fichier="/absent.png"), carte="x", fond=quadrants())
+        self.assertEqual(d.fond_brut().get_width(), 200)
+        d = self.dialogue(dict(message=MESSAGE, fond="calque"))           # calque disparu : retour au dessin
+        self.assertEqual(d.p["fond"], "dessin")
+
     def test_mise_a_jour_garde_les_calques_ajoutes(self):
         im = self.g.nouvelle_image(self.reglages(), None)
         ajout = faux_gimp.FauxLayer(im, "Mon dessin", 10, 10)
@@ -594,6 +737,11 @@ class Greffon(unittest.TestCase):
         self.assertEqual(lancer(output=sortie, settings=[1])[0], S.EXECUTION_ERROR)
         st, err = lancer(output=sortie, settings=dict(visage="fichier", visage_fichier="/absent.png"))
         self.assertIn("introuvable", str(err))
+        fond = os.path.join(self.profil, "fond.png")
+        quadrants().write_to_png(fond)
+        self.assertEqual(lancer(output=sortie, settings=dict(fond="fichier", fond_fichier=fond))[0], S.SUCCESS)
+        st, err = lancer(output=sortie, settings=dict(fond="fichier", fond_fichier="/loin/plage.png"))
+        self.assertIn("plage.png", str(err))
         self.assertTrue(os.path.exists(os.path.join(self.profil, self.g.LOG_FILE)))
 
     # -------------------------------------------------------- fenêtre
@@ -750,7 +898,7 @@ class Greffon(unittest.TestCase):
 
     def test_les_coeurs_restent_visibles(self):
         d = self.dialogue()
-        d.onglets.set_current_page(1)
+        d.onglets.set_current_page(2)
 
         def attendre(n=30):
             for _i in range(n):

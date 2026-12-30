@@ -670,6 +670,7 @@ def _gimp_module():
     m.MergeType = _Enum("EXPAND_AS_NECESSARY", "CLIP_TO_IMAGE", "CLIP_TO_BOTTOM_LAYER",
                         "FLATTEN_IMAGE")
     m.Display = _Display
+    m.get_images = lambda: [im for im in IMAGES if not im.deleted]
     m.progress_init = lambda text: PROGRES.append(("init", text))
     m.progress_update = lambda f: PROGRES.append(("update", f))
     m.file_load = _file_load

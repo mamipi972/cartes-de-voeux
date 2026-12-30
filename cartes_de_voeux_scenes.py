@@ -22,7 +22,7 @@ import random
 
 import cairo
 
-VERSION = "1.3"
+VERSION = "1.4"
 DUREE_ECRITE = 6.0                     # secondes : durée pour laquelle les histoires sont écrites
 TAU = 2 * math.pi
 
@@ -120,8 +120,14 @@ def etoile(c, x, y, r, branches=5, creux=0.45, angle=0.0):
 class Plateau:
     """Tout ce dont une histoire a besoin pour dessiner un instant."""
 
-    def __init__(self, c, cadre, t, pal, perso, annee, texte, zone=None):
+    def __init__(self, c, cadre, t, pal, perso, annee, texte, zone=None, fond=None, voile=0.0,
+                 decor=True):
+        """fond : photo aux proportions de la carte, à la place du ciel. decor : dessiner aussi le sol,
+        les collines, les étoiles… ; toujours vrai sans photo."""
         self.c = c
+        self.fond = fond
+        self.voile = voile                     # 0 à 1 : force du voile qui aide à lire le texte
+        self.decor = decor or fond is None
         self.cx, self.sol, self.u, self.W, self.H = cadre
         self.t = t
         self.pal = pal
@@ -142,7 +148,46 @@ class Plateau:
         self.c.set_source_rgba(*(hexa(self.pal[nom]) + (alpha,)))
 
     # ------------------------------------------------------------- décors
+    def photo_de_fond(self):
+        """La photo, telle quelle dans tous les styles, puis un voile plus dense sous le texte."""
+        c = self.c
+        larg, haute = self.droite - self.gauche, self.bas - self.haut
+        c.save()
+        c.translate(self.gauche, self.haut)
+        c.scale(larg / self.fond.get_width(), haute / self.fond.get_height())
+        c.set_source_surface(self.fond, 0, 0)
+        c.get_source().set_extend(cairo.EXTEND_PAD)
+        cairo.Context.paint(c)
+        c.restore()
+        if self.voile <= 0:
+            return
+        teinte = hexa(self.pal["haut"])
+        partout, texte = (0.35, 0.75) if self.pal["sombre"] else (0.45, 1.25)   # texte foncé : voile clair, plus fort
+        c.set_source_rgba(*(teinte + (partout * self.voile,)))
+        cairo.Context.paint(c)
+        if self.zone is None:
+            return
+        x0, _y0, x1, y1 = self.zone
+        if x1 < 0:                             # carte couchée : le texte est à gauche
+            g = cairo.LinearGradient(x1 - 0.15 * (x1 - x0), 0, x1 + 0.22 * (x1 - x0), 0)
+        else:                                  # sinon il est en haut
+            g = cairo.LinearGradient(0, y1 - 0.30 * (y1 - self.haut), 0, y1 + 0.25 * (y1 - self.haut))
+        g.add_color_stop_rgba(0, *(teinte + (min(1.0, texte * self.voile),)))
+        g.add_color_stop_rgba(1, *(teinte + (0.0,)))
+        c.set_source(g)
+        cairo.Context.paint(c)
+
+    def plein(self):
+        """Remplit une forme du décor ; rien si le décor dessiné est retiré pour laisser voir la photo."""
+        if self.decor:
+            self.c.fill()
+        else:
+            self.c.new_path()
+
     def ciel(self):
+        if self.fond is not None:
+            self.photo_de_fond()
+            return
         g = cairo.LinearGradient(0, self.haut, 0, self.bas)
         g.add_color_stop_rgb(0, *hexa(self.pal["haut"]))
         g.add_color_stop_rgb(1, *hexa(self.pal["bas"]))
@@ -165,7 +210,7 @@ class Plateau:
             a = force * (0.45 + 0.4 * math.sin(ph + self.t * TAU * r.choice((1, 2)) / 3.0))
             self.c.set_source_rgba(1, 1, 1, a)
             rond(self.c, x, y, d)
-            self.c.fill()
+            self.plein()
 
     def terrain(self, couleur="sol", bosse=0.0, y=0.0):
         c = self.c
@@ -180,7 +225,7 @@ class Plateau:
             c.line_to(self.droite + 1, y)
         c.line_to(self.droite + 1, self.bas + 1)
         c.close_path()
-        c.fill()
+        self.plein()
 
     def flocons(self, n=45, graine=8, vitesse=9.0):
         """Neige qui boucle : chaque flocon retombe d'où il est parti en DUREE_ECRITE secondes."""
@@ -210,7 +255,7 @@ class Plateau:
             a = 0.10 + 0.05 * math.sin(self.t * TAU / 3 + i * 1.7)
             self.c.set_source_rgba(*(self.accents[i % 3] + (a,)))
             rond(self.c, x, y, q)
-            self.c.fill()
+            self.plein()
 
     # ------------------------------------------------------------- fête
     def confettis(self, debut, n=70, x0=0.0, y0=-30.0, graine=5, puissance=1.0, largeur=1.0):
@@ -727,7 +772,7 @@ def danse(P):
             c.line_to((i + 1) * pas * e1 - 0.5, y1 - 0.3)
             c.line_to(i * pas * e1 + 0.5, y1 - 0.3)
             c.close_path()
-            c.fill()
+            P.plein()
     # boule à facettes
     c.set_source_rgba(1, 1, 1, 0.16)
     c.set_line_width(0.5)
@@ -888,7 +933,7 @@ def fusee(P):
     py = -120 + defile * 0.35
     c.set_source_rgb(*P.accents[2])
     rond(c, 40, py, 9)
-    c.fill()
+    P.plein()
     c.set_source_rgba(1, 1, 1, 0.6)
     c.set_line_width(1.4)
     c.save()
@@ -898,7 +943,9 @@ def fusee(P):
     c.new_sub_path()
     c.arc(0, 0, 15, -0.25, TAU / 2 + 0.25)
     c.restore()
-    c.stroke()
+    if P.decor:
+        c.stroke()
+    c.new_path()
     descend = defile * 1.4
     if descend < 90:
         c.save()
@@ -1090,7 +1137,7 @@ def bonhomme_de_neige(P):
             c.line_to(x, y - h * 0.48)
             c.line_to(x + (6.5 - 1.6 * j), y)
             c.close_path()
-        c.fill()
+        P.plein()
     neige = (0.95, 0.98, 1.0)
     c.save()
     c.set_source_rgb(*neige)
@@ -1213,7 +1260,7 @@ def ballon(P):
         c.set_source_rgba(1, 1, 1, 0.16 if P.pal["sombre"] else 0.72)
         for dx, dy, d in ((-7, 0, 4.4), (0, -2.6, 6.4), (7, 0, 4.8), (0, 1.4, 5.0)):
             rond(c, x + dx * q, y + dy * q, d * q)
-        c.fill()
+        P.plein()
     for rang, (haute, ton, vit) in enumerate(((20, 0.55, 0.5), (11, 0.28, 1.0), (4, 0.0, 1.7))):
         c.set_source_rgb(*melange(hexa(P.pal["sol"]), hexa(P.pal["bas"]), ton))
         c.move_to(P.gauche - 2, P.bas + 2)
@@ -1224,7 +1271,7 @@ def ballon(P):
             x += 1.5
         c.line_to(P.droite + 2, P.bas + 2)
         c.close_path()
-        c.fill()
+        P.plein()
     k = doux(avance(t, 0, 2.6))
     y = 24 * (1 - k) - 6 + 1.6 * math.sin(t * TAU / 3)
     x = -10 * (1 - k) + 2 * math.sin(t * TAU / 6)
@@ -1316,7 +1363,7 @@ def luge(P):
         c.line_to(x, -h)
         c.line_to(x + h * 0.95, 14)
         c.close_path()
-        c.fill()
+        P.plein()
     P.pal = dict(P.pal, sol="#f1f8fd")
     pente = 9 * (1 - doux(avance(t, 2.5, 1.0)))
     c.save()
@@ -1410,7 +1457,7 @@ def magie(P):
             c.curve_to(x - sg * 1, -60, x - sg * 9, -30, x - sg * 4, 2)
             c.line_to(x + sg * 9, 2)
             c.close_path()
-            c.fill()
+            P.plein()
     P.terrain("sol", 0, -1)
     coups = (1.0, 1.5, 2.0)
     appel = 0.0
@@ -1562,7 +1609,7 @@ def train(P):
             x += 1.5
         c.line_to(P.droite + 2, 4)
         c.close_path()
-        c.fill()
+        P.plein()
     P.terrain("sol", 0, 0)
     c.set_source_rgb(0.45, 0.32, 0.24)                  # voie
     x = math.floor(P.gauche / 6.0) * 6
@@ -1905,12 +1952,12 @@ def feux(P):
             w, h = r.uniform(8, 15), r.uniform(hmin, hmax)
             c.set_source_rgb(*teinte)
             c.rectangle(x, -h - 2, w + 0.3, h + 4)
-            c.fill()
+            P.plein()
             if r.random() < 0.35:
                 c.move_to(x, -h - 1.8)
                 c.line_to(x + w / 2, -h - 7)
                 c.line_to(x + w, -h - 1.8)
-                c.fill()
+                P.plein()
             if rang:
                 yy = -h + 1.5
                 while yy < -2:
@@ -1919,13 +1966,13 @@ def feux(P):
                         if r.random() < 0.55:
                             c.set_source_rgba(*(P.accents[0] + (0.85,)))
                             c.rectangle(xx, yy, 1.3, 1.9)
-                            c.fill()
+                            P.plein()
                         xx += 2.7
                     yy += 3.7
             x += w
     c.set_source_rgb(*melange(hexa(P.pal["sol"]), (0, 0, 0), 0.55))
     c.rectangle(P.gauche - 1, 0, lar + 2, P.bas + 2)
-    c.fill()
+    P.plein()
     r = random.Random(9)                                # reflets dans l'eau
     for i in range(int(lar / 3)):
         x = r.uniform(P.gauche, P.droite)
@@ -1933,7 +1980,7 @@ def feux(P):
         a = 0.10 + 0.16 * abs(math.sin(t * 2 + i))
         c.set_source_rgba(*(P.accents[i % 3] + (a,)))
         c.rectangle(x, y, r.uniform(2, 7), 0.5)
-        c.fill()
+        P.plein()
 
 
 def bouchon(P):
@@ -2095,10 +2142,10 @@ def lanternes(P):
             x += r.uniform(9, 16)
         c.line_to(P.droite + 14, 0)
         c.close_path()
-        c.fill()
+        P.plein()
     c.set_source_rgb(*melange(hexa(P.pal["sol"]), hexa(P.pal["haut"]), 0.35))   # lac
     c.rectangle(P.gauche - 1, -0.3, lar + 2, P.bas + 2)
-    c.fill()
+    P.plein()
 
     def lanterne(x, y, q, a, miroir=False):
         c.save()
@@ -2151,7 +2198,7 @@ def lanternes(P):
     lots.append((1.75, 0, 14 - 62 * doux(avance(t, 0, 4.6)) - 1.4 * t, 99))
     for q, x, y, i in sorted(lots):
         x += 1.8 * math.sin(t * TAU / 6 + i)
-        if y < -1 and -y * 0.28 < P.bas and q < 1.5:
+        if P.decor and y < -1 and -y * 0.28 < P.bas and q < 1.5:
             lanterne(x, 1.0 - y * 0.14, q * 0.8, 0, True)
         reste = borne((y + 97) / 14.0)                  # elles s'effacent avant d'atteindre le texte
         if y < 3 and reste > 0:
@@ -2164,7 +2211,7 @@ def lanternes(P):
     for i in range(int(lar / 5)):
         c.rectangle(r.uniform(P.gauche, P.droite) + 2 * math.sin(t + i), r.uniform(0.6, max(1, P.bas)),
                     r.uniform(4, 13), 0.35)
-    c.fill()
+    P.plein()
 
 
 def minuit(P):

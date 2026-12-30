@@ -10,7 +10,7 @@ Un test vérifie qu'aucun texte n'a été oublié ici.
 """
 import os
 
-VERSION = "1.3"
+VERSION = "1.4"
 
 EN = {
     # fenêtre
@@ -306,7 +306,38 @@ EN = {
     "Mo": "MB",
     "ko": "kB",
     # erreurs
-    "Photo introuvable : choisissez de nouveau le fichier du visage.": "Photo not found: choose the file of the face again.",
+    # onglet Arrière-plan
+    "Arrière-plan": "Background",
+    "Que voit-on derrière l'histoire ?": "What is behind the story?",
+    "Décor dessiné de l'histoire": "The drawn scenery of the story",
+    "Calque ouvert dans GIMP": "A layer open in GIMP",
+    "Tous les calques des images ouvertes dans GIMP sont proposés.": "Every layer of the images open in GIMP is listed.",
+    "Ouvrez une photo dans GIMP, puis relancez le greffon.": "Open a photo in GIMP, then start the plug-in again.",
+    "toute l'image": "the whole image",
+    "Calque": "Layer",
+    "Photo gardée dans la carte": "Photo kept in the card",
+    "Photo d'arrière-plan": "Background photo",
+    "Un GIF n'a que 255 couleurs : la photo y perd un peu en finesse, et l'enregistrement est plus long. Le "
+    "WebP (onglet « Format et texte ») la rend mieux.":
+        "A GIF only has 255 colours: the photo loses a little detail, and saving takes longer. WebP (“Format and "
+        "text” tab) renders it better.",
+    "Prenez une photo à vous, ou dont l'auteur autorise l'utilisation.":
+        "Use a photo of your own, or one whose author allows it.",
+    "Cadrer la photo": "Frame the photo",
+    "Agrandir (%)": "Enlarge (%)",
+    "100 : la photo couvre juste la carte.": "100: the photo just covers the card.",
+    "Partie de la photo que l'on voit.": "The part of the photo that is shown.",
+    "Faire ressortir le texte et l'histoire": "Bring out the text and the story",
+    "Voile de couleur (%)": "Colour veil (%)",
+    "De la couleur du ciel dessiné, plus dense sous le texte. 0 : la photo telle quelle.":
+        "In the colour of the drawn sky, denser under the text. 0: the photo as it is.",
+    "Flou (%)": "Blur (%)",
+    "0 : la photo est nette.": "0: the photo is sharp.",
+    "Garder le sol et le décor dessinés": "Keep the drawn ground and scenery",
+    "Sol, collines, étoiles, ville… restent devant la photo. Décochée : la photo se voit en entier.":
+        "Ground, hills, stars, city… stay in front of the photo. Unticked: the whole photo is visible.",
+    "\n⚠ Choisissez une photo à l'onglet Arrière-plan.": "\n⚠ Choose a photo in the Background tab.",
+    "Photo introuvable : choisissez de nouveau le fichier « %s ».": "Photo not found: choose the file “%s” again.",
     "GIMP n'a pas pu lire cette photo : essayez un fichier PNG ou JPEG.": "GIMP could not read this photo: try a PNG or JPEG file.",
     "l'export « %s » manque dans cette installation de GIMP.": "the export “%s” is missing from this copy of GIMP.",
     "GIMP n'a pas pu enregistrer « %s ». Vérifiez que le dossier existe et que le fichier n'est pas ouvert ailleurs.":
