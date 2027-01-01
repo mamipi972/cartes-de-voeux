@@ -329,6 +329,20 @@ Pour une photo en arrière-plan : `"fond": "fichier"` et `"fond_fichier": "/chem
 L'extension choisit le type : `.gif`, `.webp`, `.jpg` ou `.png`. Les noms des
 réglages sont dans `DEFAULTS`, au début de `cartes_de_voeux_core.py`.
 
+## Envoyer la carte : à savoir
+
+Une carte animée n'arrive pas toujours animée : cela dépend de l'application.
+Envoyez-la d'abord à vous-même pour vérifier.
+
+- **MMS : à éviter pour une carte animée.** La limite est souvent de 600 Ko,
+  alors qu'une carte animée peut peser près de 4 Mo. Choisissez une **carte
+  fixe** en JPEG, et vérifiez son poids.
+- **WhatsApp** : envoyez plutôt la carte depuis le téléphone. Depuis
+  l'ordinateur, elle peut arriver en image fixe.
+- **Courriel** : certains logiciels n'affichent que la première image.
+- **Si l'animation se fige**, le vœu peut ne pas apparaître, car il s'écrit
+  pendant l'histoire. En cas de doute, envoyez une carte fixe.
+
 ## Remarques et limites
 
 - Les vœux anglais sont une collection à part, plus courte : pas une traduction.
