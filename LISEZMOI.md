@@ -334,14 +334,14 @@ réglages sont dans `DEFAULTS`, au début de `cartes_de_voeux_core.py`.
 Une carte animée n'arrive pas toujours animée : cela dépend de l'application.
 Envoyez-la d'abord à vous-même pour vérifier.
 
+✅ Essais réussis : Messenger, Facebook et Gmail.
+
 - **MMS : à éviter pour une carte animée.** La limite est souvent de 600 Ko,
   alors qu'une carte animée peut peser près de 4 Mo. Choisissez une **carte
   fixe** en JPEG, et vérifiez son poids.
-- **WhatsApp** : envoyez plutôt la carte depuis le téléphone. Depuis
-  l'ordinateur, elle peut arriver en image fixe.
+- **WhatsApp** : n'affiche que la première image.
 - **Courriel** : certains logiciels n'affichent que la première image.
-- **Si l'animation se fige**, le vœu peut ne pas apparaître, car il s'écrit
-  pendant l'histoire. En cas de doute, envoyez une carte fixe.
+- **Si l'animation se fige**, le vœu peut ne pas apparaître, car il s'écrit pendant l'histoire. En cas de doute, envoyez une carte fixe.
 
 ## Remarques et limites
 
