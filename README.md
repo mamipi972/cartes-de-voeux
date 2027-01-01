@@ -327,6 +327,20 @@ For a photo in the background: `"fond": "fichier"` and `"fond_fichier": "/path/p
 The extension sets the type: `.gif`, `.webp`, `.jpg` or `.png`. The setting
 names are in `DEFAULTS`, at the top of `cartes_de_voeux_core.py`.
 
+## Sending the card: good to know
+
+An animated card does not always arrive animated: it depends on the app.
+Send it to yourself first to check.
+
+- **MMS: avoid it for animated cards.** The limit is often around 600 KB, while
+  an animated card can weigh nearly 4 MB. Choose a **still card** in JPEG, and
+  check its size.
+- **WhatsApp**: preferably send the card from your phone. From a computer, it
+  may arrive as a still picture.
+- **E-mail**: some programs only show the first frame.
+- **If the animation freezes**, the wish may not appear, because it is written
+  during the story. When in doubt, send a still card.
+
 ## Notes and limits
 
 - The English wishes are a separate, shorter collection, not a translation.
