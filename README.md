@@ -332,11 +332,12 @@ names are in `DEFAULTS`, at the top of `cartes_de_voeux_core.py`.
 An animated card does not always arrive animated: it depends on the app.
 Send it to yourself first to check.
 
+✅ Successful tests : Messenger, Facebook et Gmail.
+
 - **MMS: avoid it for animated cards.** The limit is often around 600 KB, while
   an animated card can weigh nearly 4 MB. Choose a **still card** in JPEG, and
   check its size.
-- **WhatsApp**: preferably send the card from your phone. From a computer, it
-  may arrive as a still picture.
+- **WhatsApp**: show the first frame.
 - **E-mail**: some programs only show the first frame.
 - **If the animation freezes**, the wish may not appear, because it is written
   during the story. When in doubt, send a still card.
